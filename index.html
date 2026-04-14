@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Keuangan Pribadi</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial;
+      max-width: 500px;
+      margin: auto;
+      padding: 20px;
+    }
+    input, select, button {
+      margin: 5px 0;
+      padding: 8px;
+      width: 100%;
+    }
+    .income { color: green; }
+    .expense { color: red; }
+    .card {
+      background: #f5f5f5;
+      padding: 10px;
+      margin-top: 10px;
+    }
+    .progress {
+      background: #ddd;
+      border-radius: 10px;
+      overflow: hidden;
+      height: 20px;
+    }
+    .progress-bar {
+      height: 100%;
+      background: green;
+      width: 0%;
+      text-align: center;
+      color: white;
+      font-size: 12px;
+    }
+    .actions button {
+      width: auto;
+      margin-right: 5px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>💸 Monitoring Keuangan</h2>
+
+<h3>💰 Saldo Harian: Rp <span id="saldoHarian">0</span></h3>
+<h3>🏦 Tabungan HP: Rp <span id="tabungan">0</span></h3>
+
+<input type="date" id="tanggal">
+<input type="number" id="jumlah" placeholder="Jumlah">
+
+<select id="tipe">
+  <option value="income">Pemasukan</option>
+  <option value="expense">Pengeluaran</option>
+</select>
+
+<input type="text" id="catatan" placeholder="Catatan">
+
+<button onclick="tambahData()">Tambah / Update</button>
+<button onclick="masukTabungan()">💾 Masukkan ke Tabungan</button>
+
+<div class="card">
+  <h3>🎯 Target Tabungan HP</h3>
+  <input type="number" id="targetInput" placeholder="Masukkan target (contoh: 15000000)">
+  <button onclick="setTarget()">Simpan Target</button>
+
+  <p>Target: Rp <span id="target">0</span></p>
+
+  <div class="progress">
+    <div class="progress-bar" id="progressBar">0%</div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>📅 Rekap Hari Ini</h3>
+  <p>Pemasukan: Rp <span id="incomeHari">0</span></p>
+  <p>Pengeluaran: Rp <span id="expenseHari">0</span></p>
+</div>
+
+<div class="card">
+  <h3>📊 Grafik Keuangan</h3>
+  <canvas id="chart"></canvas>
+</div>
+
+<h3>Riwayat</h3>
+<ul id="list"></ul>
+
+<script>
+let data = JSON.parse(localStorage.getItem("keuangan")) || [];
+let tabungan = parseInt(localStorage.getItem("tabungan")) || 0;
+let TARGET = parseInt(localStorage.getItem("target")) || 0;
+let chart;
+let editIndex = -1;
+
+function render() {
+  let list = document.getElementById("list");
+  let saldo = 0;
+  let incomeHari = 0;
+  let expenseHari = 0;
+  let hariIni = new Date().toISOString().split("T")[0];
+
+  list.innerHTML = "";
+  let totalIncome = 0;
+  let totalExpense = 0;
+
+  data.forEach((item, index) => {
+    let li = document.createElement("li");
+    li.className = item.tipe;
+
+    if (item.tipe === "income") {
+      saldo += item.jumlah;
+      totalIncome += item.jumlah;
+      if (item.tanggal === hariIni) incomeHari += item.jumlah;
+    } else {
+      saldo -= item.jumlah;
+      totalExpense += item.jumlah;
+      if (item.tanggal === hariIni) expenseHari += item.jumlah;
+    }
+
+    li.innerHTML = `
+      ${item.tipe === "income" ? "+" : "-"} Rp ${item.jumlah} 
+      (${item.tanggal}) - ${item.catatan}
+      <div class="actions">
+        <button onclick="editData(${index})">Edit</button>
+        <button onclick="hapusData(${index})">Hapus</button>
+      </div>
+    `;
+
+    list.appendChild(li);
+  });
+
+  document.getElementById("saldoHarian").textContent = saldo;
+  document.getElementById("tabungan").textContent = tabungan;
+  document.getElementById("incomeHari").textContent = incomeHari;
+  document.getElementById("expenseHari").textContent = expenseHari;
+  document.getElementById("target").textContent = TARGET;
+
+  let persen = TARGET > 0 ? Math.min((tabungan / TARGET) * 100, 100) : 0;
+  let bar = document.getElementById("progressBar");
+  bar.style.width = persen + "%";
+  bar.textContent = Math.floor(persen) + "%";
+
+  localStorage.setItem("keuangan", JSON.stringify(data));
+  renderChart(totalIncome, totalExpense);
+}
+
+function tambahData() {
+  let jumlah = document.getElementById("jumlah").value;
+  let tipe = document.getElementById("tipe").value;
+  let tanggal = document.getElementById("tanggal").value;
+  let catatan = document.getElementById("catatan").value;
+
+  if (!jumlah || !tanggal) return alert("Isi semua data!");
+
+  let newData = {
+    jumlah: parseInt(jumlah),
+    tipe,
+    tanggal,
+    catatan: catatan || "-"
+  };
+
+  if (editIndex >= 0) {
+    data[editIndex] = newData;
+    editIndex = -1;
+  } else {
+    data.push(newData);
+  }
+
+  document.getElementById("jumlah").value = "";
+  document.getElementById("catatan").value = "";
+  render();
+}
+
+function editData(index) {
+  let item = data[index];
+  document.getElementById("jumlah").value = item.jumlah;
+  document.getElementById("tipe").value = item.tipe;
+  document.getElementById("tanggal").value = item.tanggal;
+  document.getElementById("catatan").value = item.catatan;
+  editIndex = index;
+}
+
+function hapusData(index) {
+  if (confirm("Yakin mau hapus?")) {
+    data.splice(index, 1);
+    render();
+  }
+}
+
+function masukTabungan() {
+  let jumlah = prompt("Masukkan jumlah yang ingin ditabung:");
+
+  if (!jumlah || isNaN(jumlah)) return alert("Input tidak valid!");
+
+  jumlah = parseInt(jumlah);
+
+  let saldoHarian = 0;
+  data.forEach(item => {
+    if (item.tipe === "income") saldoHarian += item.jumlah;
+    else saldoHarian -= item.jumlah;
+  });
+
+  if (jumlah > saldoHarian) {
+    return alert("Saldo harian tidak cukup!");
+  }
+
+  tabungan += jumlah;
+  localStorage.setItem("tabungan", tabungan);
+
+  data.push({
+    jumlah: jumlah,
+    tipe: "expense",
+    tanggal: new Date().toISOString().split("T")[0],
+    catatan: "Masuk Tabungan"
+  });
+
+  render();
+}
+
+function setTarget() {
+  let input = document.getElementById("targetInput").value;
+  if (!input) return alert("Masukkan target!");
+
+  TARGET = parseInt(input);
+  localStorage.setItem("target", TARGET);
+  render();
+}
+
+function renderChart(income, expense) {
+  const ctx = document.getElementById("chart");
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type: "pie",
+    data: {
+      labels: ["Pemasukan", "Pengeluaran"],
+      datasets: [{
+        data: [income, expense]
+      }]
+    }
+  });
+}
+
+render();
+</script>
+
+</body>
+</html>
